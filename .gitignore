@@ -1,0 +1,20 @@
+# Rust
+target/
+**/*.rs.bk
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Frontend (for later)
+node_modules/
+dist/
+.svelte-kit/
+
+# OS / Editors
+.DS_Store
+*.swp
+*.swo
+.vscode/
+.idea/
