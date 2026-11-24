@@ -83,6 +83,7 @@ Monorepo layout:
 | `id` | `UUID` | `PRIMARY KEY DEFAULT gen_random_uuid()` |
 | `organizer_id` | `UUID` | `NOT NULL REFERENCES users(id)` |
 | `name` | `TEXT` | `NOT NULL` |
+| `description` | `TEXT` | nullable (optional notes, rules, gear reminders) |
 | `sport` | `TEXT` | `NOT NULL` |
 | `format` | `TEXT` | `NOT NULL` |
 | `starts_at` | `TIMESTAMPTZ` | `NOT NULL` |

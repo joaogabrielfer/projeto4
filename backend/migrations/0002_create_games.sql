@@ -2,6 +2,7 @@ CREATE TABLE games (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     organizer_id UUID NOT NULL REFERENCES users(id),
     name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+    description TEXT,
     sport TEXT NOT NULL CHECK (length(trim(sport)) > 0),
     format TEXT NOT NULL CHECK (length(trim(format)) > 0),
     starts_at TIMESTAMPTZ NOT NULL,
