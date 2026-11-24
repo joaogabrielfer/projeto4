@@ -1,27 +1,10 @@
+use std::time::Duration;
+
 use anyhow::Context;
-use axum::{Json, Router, http::StatusCode, routing::get};
-use serde::Serialize;
+use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::EnvFilter;
 
-#[derive(Serialize)]
-struct HealthResponse {
-    status: StatusValue,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "snake_case")]
-enum StatusValue {
-    Ok,
-}
-
-async fn health() -> (StatusCode, Json<HealthResponse>) {
-    (
-        StatusCode::OK,
-        Json(HealthResponse {
-            status: StatusValue::Ok,
-        }),
-    )
-}
+use backend::{MIGRATOR, build_router, config::Config, state::AppState};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -31,12 +14,24 @@ async fn main() -> anyhow::Result<()> {
         .unwrap_or_else(|_| EnvFilter::new("backend=debug,tower_http=info"));
     tracing_subscriber::fmt().with_env_filter(filter).init();
 
-    let app = Router::new().route("/api/health", get(health));
+    let config = Config::from_env().context("failed to load configuration")?;
+    let port = config.port;
 
-    let port = std::env::var("PORT")
-        .ok()
-        .and_then(|p| p.parse::<u16>().ok())
-        .unwrap_or(8080);
+    let db = PgPoolOptions::new()
+        .max_connections(10)
+        .acquire_timeout(Duration::from_secs(5))
+        .connect(&config.database_url)
+        .await
+        .context("failed to connect to PostgreSQL")?;
+
+    tracing::info!("running database migrations");
+    MIGRATOR
+        .run(&db)
+        .await
+        .context("failed to run database migrations")?;
+
+    let state = AppState::new(db, config);
+    let app = build_router(state)?;
 
     let addr = format!("0.0.0.0:{port}");
     let listener = tokio::net::TcpListener::bind(&addr)
