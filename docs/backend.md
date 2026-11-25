@@ -235,19 +235,19 @@ All routes live under `/api`.
 ### Games (Organizer)
 | Method & Path | Auth | Description |
 |---|---|---|
-| `POST /api/games` | Organizer JWT | Create a new game (generates unique `share_code`). Returns `201 Game`. |
-| `GET /api/me/games` | Organizer JWT | List games created by the authenticated organizer, including `confirmed_count`, `waiting_count`, and `paid_count`. |
-| `PATCH /api/games/:id` | Organizer JWT (owner) | Edit game fields or set `status` (`cancelled` / `finished`). Auto-promotes waitlist if `max_players` increases. |
-| `GET /api/games/:id/participants` | Organizer JWT (owner) | Full participant list for the organizer (confirmed, waiting, cancelled) with `payment_status`, without tokens. |
+| `POST /api/games` | Organizer JWT | Create a new game (generates unique `share_code`). Returns `201 GameResponse` (includes `confirmed_count`, `waiting_count`, `paid_count`, `spots_available`). |
+| `GET /api/me/games` | Organizer JWT | List games created by the authenticated organizer ordered by `starts_at DESC`, including spot/payment counts. |
+| `PATCH /api/games/{id}` | Organizer JWT (owner) | Partially edit an `open` game or set `status` (`cancelled` / `finished`). Explicit `null` clears optional fields (`description`, `location_address`). Auto-promotes waitlist if `max_players` increases. |
+| `GET /api/games/{id}/participants` | Organizer JWT (owner) | Full participant list for the organizer (confirmed, waiting, cancelled) with `payment_status`, without tokens. |
 
 ### Public Game & Guest Participation
 | Method & Path | Auth | Description |
 |---|---|---|
-| `GET /api/g/:share_code` | None | Public game details, spot counts, confirmed list, and waitlist (names + timestamps + payment status, no tokens). |
-| `POST /api/g/:share_code/participants` | Optional `X-Guest-Token` | Join game with `{ guest_name }`. Returns `201 { participant, guest_token }` (or `200` if recovering active registration via header). |
-| `GET /api/g/:share_code/participants/me` | `X-Guest-Token` | Retrieve the caller's own participation record and waitlist position (if `waiting`). |
-| `POST /api/g/:share_code/participants/me/cancel` | `X-Guest-Token` | Cancel own participation; atomically promotes first waitlisted player if caller was `confirmed`. |
-| `POST /api/g/:share_code/participants/me/mock-payment` | `X-Guest-Token` | Mark own confirmed participation as `payment_status = "paid"`. |
+| `GET /api/g/{share_code}` | None | Returns `{ game, confirmed, waiting }` with spot counts and participant names/timestamps/payment status (never tokens). |
+| `POST /api/g/{share_code}/participants` | Optional `X-Guest-Token` | Join game with `{ guest_name }`. Returns `201 { participant, guest_token }` (or `200` if recovering active registration via header). |
+| `GET /api/g/{share_code}/participants/me` | `X-Guest-Token` | Retrieve the caller's own participation record and waitlist position (if `waiting`). |
+| `POST /api/g/{share_code}/participants/me/cancel` | `X-Guest-Token` | Cancel own participation; atomically promotes first waitlisted player if caller was `confirmed`. |
+| `POST /api/g/{share_code}/participants/me/mock-payment` | `X-Guest-Token` | Mark own confirmed participation as `payment_status = "paid"`. |
 
 ---
 
