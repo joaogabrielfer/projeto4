@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod games;
 pub mod health;
+pub mod participants;
 
 use axum::{Router, routing::get};
 
@@ -11,4 +12,5 @@ pub fn api_router() -> Router<AppState> {
         .route("/health", get(health::health))
         .nest("/auth", auth::router())
         .merge(games::router())
+        .merge(participants::router())
 }
