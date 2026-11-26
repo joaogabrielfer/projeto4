@@ -288,7 +288,7 @@ All routes live under `/api`.
 
 ---
 
-## 9. Production Deployment (\$0 Target)
+## 9. Production Deployment ($0 Target)
 
 | Layer | Service | Setup |
 |---|---|---|
