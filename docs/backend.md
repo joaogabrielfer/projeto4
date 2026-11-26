@@ -238,16 +238,16 @@ All routes live under `/api`.
 | `POST /api/games` | Organizer JWT | Create a new game (generates unique `share_code`). Returns `201 GameResponse` (includes `confirmed_count`, `waiting_count`, `paid_count`, `spots_available`). |
 | `GET /api/me/games` | Organizer JWT | List games created by the authenticated organizer ordered by `starts_at DESC`, including spot/payment counts. |
 | `PATCH /api/games/{id}` | Organizer JWT (owner) | Partially edit an `open` game or set `status` (`cancelled` / `finished`). Explicit `null` clears optional fields (`description`, `location_address`). Auto-promotes waitlist if `max_players` increases. |
-| `GET /api/games/{id}/participants` | Organizer JWT (owner) | Full participant list for the organizer (confirmed, waiting, cancelled) with `payment_status`, without tokens. |
+| `GET /api/games/{id}/participants` | Organizer JWT (owner) | Returns `{ game, confirmed, waiting, cancelled }` with `payment_status` and `waitlist_position`, never exposing tokens. |
 
 ### Public Game & Guest Participation
 | Method & Path | Auth | Description |
 |---|---|---|
 | `GET /api/g/{share_code}` | None | Returns `{ game, confirmed, waiting }` with spot counts and participant names/timestamps/payment status (never tokens). |
-| `POST /api/g/{share_code}/participants` | Optional `X-Guest-Token` | Join game with `{ guest_name }`. Returns `201 { participant, guest_token }` (or `200` if recovering active registration via header). |
-| `GET /api/g/{share_code}/participants/me` | `X-Guest-Token` | Retrieve the caller's own participation record and waitlist position (if `waiting`). |
-| `POST /api/g/{share_code}/participants/me/cancel` | `X-Guest-Token` | Cancel own participation; atomically promotes first waitlisted player if caller was `confirmed`. |
-| `POST /api/g/{share_code}/participants/me/mock-payment` | `X-Guest-Token` | Mark own confirmed participation as `payment_status = "paid"`. |
+| `POST /api/g/{share_code}/participants` | Optional `X-Guest-Token` | Join game with `{ guest_name }`. Returns `201 { participant, guest_token, recovered: false }` (or `200 { participant, recovered: true }` if recovering active registration via header). |
+| `GET /api/g/{share_code}/participants/me` | `X-Guest-Token` | Retrieve the caller's own `ParticipantResponse` including `waitlist_position` (if `waiting`). |
+| `POST /api/g/{share_code}/participants/me/cancel` | `X-Guest-Token` | Cancel own participation; returns `{ participant, promoted_participant_id }` and atomically promotes first waitlisted player if caller was `confirmed`. |
+| `POST /api/g/{share_code}/participants/me/mock-payment` | `X-Guest-Token` | Mark own confirmed participation as `payment_status = "paid"`. Returns `ParticipantResponse`. |
 
 ---
 
@@ -255,7 +255,7 @@ All routes live under `/api`.
 
 ### Prerequisites
 - Rust toolchain (`rustup`, `cargo`)
-- Docker + Docker Compose
+- Docker + Docker Compose (or Podman)
 
 ### Running locally
 
@@ -263,11 +263,11 @@ All routes live under `/api`.
    ```bash
    cp .env.example .env
    ```
-2. Start PostgreSQL:
+2. Start PostgreSQL (or the full containerized stack with `docker compose up --build`):
    ```bash
    docker compose up -d postgres
    ```
-3. Run the backend (migrations execute automatically on startup):
+3. Run the backend directly (migrations execute automatically on startup):
    ```bash
    cd backend
    cargo run
@@ -276,10 +276,14 @@ All routes live under `/api`.
    ```bash
    curl http://localhost:8080/api/health
    ```
-5. Run integration tests:
+5. Run tests:
    ```bash
    cd backend
+   # Unit + offline router/CORS/auth tests (no DB required)
    cargo test
+
+   # Full end-to-end PostgreSQL integration tests (requires running Postgres)
+   cargo test -- --ignored
    ```
 
 ---

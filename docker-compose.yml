@@ -17,5 +17,24 @@ services:
       timeout: 5s
       retries: 5
 
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: pelada-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://pelada:pelada@postgres:5432/pelada
+      JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-in-production-32-chars-min}
+      JWT_EXP_HOURS: ${JWT_EXP_HOURS:-168}
+      PORT: 8080
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      RUST_LOG: ${RUST_LOG:-backend=debug,tower_http=info}
+    ports:
+      - "8080:8080"
+
 volumes:
   postgres_data:
