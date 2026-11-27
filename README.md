@@ -26,13 +26,18 @@ PostgreSQL 16                             ──►  Neon / local Docker Compose
 
 ```text
 .
-├── backend/             # Rust + Axum + SQLx API, migrations, tests, Dockerfile
-├── frontend/            # Mobile-first Svelte 5 + Vite SPA
+├── backend/                  # Rust + Axum + SQLx API, migrations, tests, API-only Dockerfile
+├── frontend/                 # Mobile-first Svelte 5 + Vite SPA
+├── db/
+│   └── Dockerfile            # Custom PostgreSQL 16 image with schema init scripts & healthcheck
+├── Dockerfile                # Application image (Rust backend + compiled Svelte SPA)
+├── docker-compose.yml        # Local 2-container build & run (db + app + persistent volume)
+├── docker-compose.hub.yml    # Standalone Compose file pulling published Docker Hub images
+├── .github/workflows/        # Multi-arch Docker Hub publish workflow
 ├── docs/
-│   ├── spec.md          # Functional specification
-│   └── backend.md       # Backend architecture, schema, API reference, deployment guide
-├── docker-compose.yml   # Local PostgreSQL 16 + containerized backend API
-└── .env.example         # Backend environment variable template
+│   ├── spec.md               # Functional specification
+│   └── backend.md            # Backend architecture, schema, API reference, deployment guide
+└── .env.example              # Backend environment variable template
 ```
 
 ## Quick Start (Local Development)
@@ -43,32 +48,30 @@ PostgreSQL 16                             ──►  Neon / local Docker Compose
 cp .env.example .env
 ```
 
-### 2. Start PostgreSQL (or full backend stack)
+### 2. Run the Full 2-Container Stack with Docker Compose
 
 ```bash
-# Postgres only (run backend via cargo):
-docker compose up -d postgres
-
-# Or Postgres + containerized Rust API:
 docker compose up --build
 ```
 
-### 3. Run the Backend
+Open `http://localhost:8080`. Stopping and restarting (`docker compose down && docker compose up`) preserves all data in the `postgres_data` volume.
 
-Migrations run automatically on startup.
+### 3. Or Run Backend & Frontend Separately
+
+Start only Postgres:
+
+```bash
+docker compose up -d db
+```
+
+Run the backend (migrations execute automatically on startup):
 
 ```bash
 cd backend
 cargo run
 ```
 
-Health check:
-
-```bash
-curl http://localhost:8080/api/health
-```
-
-### 4. Run the Frontend
+Run the frontend (Vite proxies `/api/*` to `http://localhost:8080`):
 
 ```bash
 cd frontend
@@ -76,15 +79,13 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173` (Vite proxies `/api/*` to `http://localhost:8080` automatically).
-
 ## Running Tests & Checks
 
 ### Backend
 
 ```bash
 cd backend
-# Unit tests + offline router/CORS/auth tests (no DB required)
+# Unit tests + offline router/CORS/auth/SPA tests (no DB required)
 cargo test
 
 # Full PostgreSQL integration tests (requires running Postgres)
@@ -102,27 +103,40 @@ npm run check
 npm run build
 ```
 
-## Standalone Docker Image (Docker Hub)
+## Publishing to Docker Hub (2 Images + Docker Compose)
 
-The root [Dockerfile](Dockerfile) builds a self-contained image bundling the compiled Svelte frontend (`STATIC_DIR=/app/static`), the Rust backend, and an embedded PostgreSQL 16 fallback when `DATABASE_URL` is not provided.
+This repository defines two separate Docker images:
+1. **`<user>/pelada-db:latest`** ([db/Dockerfile](db/Dockerfile)) — PostgreSQL 16 initialized with the database schema and a healthcheck.
+2. **`<user>/pelada-app:latest`** ([Dockerfile](Dockerfile)) — Compiled Rust/Axum API + Svelte SPA served from `/app/static`.
 
-### Build & publish to Docker Hub
+### Option A: Publish automatically via GitHub Actions (multi-arch `amd64` + `arm64`)
+
+1. In your GitHub repo settings (**Settings → Secrets and variables → Actions**), add:
+   - `DOCKERHUB_USERNAME`
+   - `DOCKERHUB_TOKEN` (Docker Hub Personal Access Token with Read & Write permissions)
+2. Run **Actions → Publish Docker Images → Run workflow** (or push a tag like `git tag v1.0.0 && git push origin v1.0.0`).
+
+### Option B: Build & push manually
 
 ```bash
 docker login
-docker build -t <your-dockerhub-user>/pelada:latest .
-docker push <your-dockerhub-user>/pelada:latest
+docker build -f db/Dockerfile -t <your-dockerhub-user>/pelada-db:latest .
+docker build -f Dockerfile -t <your-dockerhub-user>/pelada-app:latest .
+docker push <your-dockerhub-user>/pelada-db:latest
+docker push <your-dockerhub-user>/pelada-app:latest
 ```
 
-### Run anywhere with one command (no `docker-compose.yml` required)
+### Running from Docker Hub
+
+Replace `DOCKERHUB_USER` in [docker-compose.hub.yml](docker-compose.hub.yml) with your Docker Hub username and run:
 
 ```bash
-docker run --rm -p 8080:8080 <your-dockerhub-user>/pelada:latest
+docker compose -f docker-compose.hub.yml up -d
 ```
 
-Then open `http://localhost:8080`. If you pass `-e DATABASE_URL=...` and `-e JWT_SECRET=...`, the container skips embedded PostgreSQL and connects directly to your external database.
+Open `http://localhost:8080`. Restarting (`docker compose -f docker-compose.hub.yml down && docker compose -f docker-compose.hub.yml up -d`) keeps all database records intact in the `postgres_data` volume.
 
-## Deployment ($0 Target)
+## Cloud Deployment ($0 Target)
 
 See [docs/backend.md](docs/backend.md) for the full configuration reference:
 

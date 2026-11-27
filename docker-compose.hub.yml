@@ -1,0 +1,46 @@
+# Ready-to-run Docker Compose file using published Docker Hub images.
+# Before sharing, replace `DOCKERHUB_USER` with your Docker Hub username.
+#
+# Usage:
+#   docker compose up -d
+#   Open http://localhost:8080
+#
+# Data persistence:
+#   Stopping and restarting (`docker compose down && docker compose up -d`)
+#   preserves all database records in the `postgres_data` named volume.
+
+services:
+  db:
+    image: DOCKERHUB_USER/pelada-db:latest
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pelada
+      POSTGRES_PASSWORD: pelada
+      POSTGRES_DB: pelada
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pelada -d pelada"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    image: DOCKERHUB_USER/pelada-app:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://pelada:pelada@db:5432/pelada
+      JWT_SECRET: pelada-fixed-jwt-secret-for-persistent-sessions-32chars
+      JWT_EXP_HOURS: "168"
+      PORT: "8080"
+      STATIC_DIR: /app/static
+      CORS_ORIGINS: http://localhost:8080
+      RUST_LOG: backend=info,tower_http=info
+    ports:
+      - "8080:8080"
+
+volumes:
+  postgres_data:

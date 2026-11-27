@@ -28,8 +28,8 @@ COPY backend/src ./src
 COPY backend/migrations ./migrations
 RUN cargo build --release --bin backend
 
-# --- Stage 3: Standalone runtime (Rust API + Svelte SPA + embedded Postgres 16) ---
-FROM postgres:16-bookworm AS runtime
+# --- Stage 3: Slim application runtime (Rust API + Svelte SPA) ---
+FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
@@ -38,11 +38,10 @@ RUN apt-get update \
 WORKDIR /app
 COPY --from=backend-builder /app/target/release/backend /usr/local/bin/backend
 COPY --from=frontend-builder /frontend/dist /app/static
-COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod +x /usr/local/bin/entrypoint.sh
 
+USER appuser
 ENV PORT=8080
 ENV STATIC_DIR=/app/static
 EXPOSE 8080
 
-ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+CMD ["backend"]

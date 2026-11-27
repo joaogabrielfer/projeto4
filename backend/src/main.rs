@@ -17,10 +17,7 @@ async fn main() -> anyhow::Result<()> {
     let config = Config::from_env().context("failed to load configuration")?;
     let port = config.port;
 
-    let db = PgPoolOptions::new()
-        .max_connections(10)
-        .acquire_timeout(Duration::from_secs(5))
-        .connect(&config.database_url)
+    let db = connect_with_retry(&config.database_url)
         .await
         .context("failed to connect to PostgreSQL")?;
 
@@ -46,6 +43,33 @@ async fn main() -> anyhow::Result<()> {
 
     tracing::info!("server shut down cleanly");
     Ok(())
+}
+
+async fn connect_with_retry(database_url: &str) -> Result<sqlx::PgPool, sqlx::Error> {
+    const MAX_ATTEMPTS: u32 = 15;
+    let mut attempt = 1;
+
+    loop {
+        match PgPoolOptions::new()
+            .max_connections(10)
+            .acquire_timeout(Duration::from_secs(5))
+            .connect(database_url)
+            .await
+        {
+            Ok(pool) => return Ok(pool),
+            Err(err) if attempt < MAX_ATTEMPTS => {
+                tracing::warn!(
+                    attempt,
+                    max_attempts = MAX_ATTEMPTS,
+                    error = %err,
+                    "PostgreSQL not ready yet, retrying in 1s..."
+                );
+                attempt += 1;
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+            Err(err) => return Err(err),
+        }
+    }
 }
 
 async fn shutdown_signal() {

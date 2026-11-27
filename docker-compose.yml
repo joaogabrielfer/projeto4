@@ -1,7 +1,9 @@
 services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: pelada-postgres
+  db:
+    build:
+      context: .
+      dockerfile: db/Dockerfile
+    container_name: pelada-db
     restart: unless-stopped
     environment:
       POSTGRES_USER: pelada
@@ -15,24 +17,25 @@ services:
       test: ["CMD-SHELL", "pg_isready -U pelada -d pelada"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
 
-  api:
+  app:
     build:
-      context: ./backend
+      context: .
       dockerfile: Dockerfile
-    container_name: pelada-api
+    container_name: pelada-app
     restart: unless-stopped
     depends_on:
-      postgres:
+      db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgres://pelada:pelada@postgres:5432/pelada
-      JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-in-production-32-chars-min}
+      DATABASE_URL: postgres://pelada:pelada@db:5432/pelada
+      JWT_SECRET: ${JWT_SECRET:-pelada-jwt-secret-change-in-production-32-chars-min}
       JWT_EXP_HOURS: ${JWT_EXP_HOURS:-168}
       PORT: 8080
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
-      RUST_LOG: ${RUST_LOG:-backend=debug,tower_http=info}
+      STATIC_DIR: /app/static
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080,http://localhost:5173}
+      RUST_LOG: ${RUST_LOG:-backend=info,tower_http=info}
     ports:
       - "8080:8080"
 

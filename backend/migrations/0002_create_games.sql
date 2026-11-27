@@ -1,4 +1,4 @@
-CREATE TABLE games (
+CREATE TABLE IF NOT EXISTS games (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     organizer_id UUID NOT NULL REFERENCES users(id),
     name TEXT NOT NULL CHECK (length(trim(name)) > 0),
@@ -15,4 +15,4 @@ CREATE TABLE games (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE INDEX idx_games_organizer_id ON games (organizer_id, starts_at DESC);
+CREATE INDEX IF NOT EXISTS idx_games_organizer_id ON games (organizer_id, starts_at DESC);
