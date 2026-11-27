@@ -6,12 +6,18 @@ pub mod routes;
 pub mod services;
 pub mod state;
 
+use std::path::PathBuf;
+
 use anyhow::Context;
 use axum::{
     Router,
     http::{HeaderName, HeaderValue, Method, header},
 };
-use tower_http::{cors::CorsLayer, trace::TraceLayer};
+use tower_http::{
+    cors::CorsLayer,
+    services::{ServeDir, ServeFile},
+    trace::TraceLayer,
+};
 
 use crate::state::AppState;
 
@@ -44,11 +50,20 @@ pub fn build_router(state: AppState) -> anyhow::Result<Router> {
             HeaderName::from_static("x-guest-token"),
         ]);
 
-    let router = Router::new()
+    let static_dir = state.config.static_dir.clone();
+
+    let mut router = Router::new()
         .nest("/api", routes::api_router())
-        .with_state(state)
-        .layer(cors)
-        .layer(TraceLayer::new_for_http());
+        .with_state(state);
+
+    if let Some(dir) = static_dir {
+        let index_path = PathBuf::from(&dir).join("index.html");
+        tracing::info!(static_dir = %dir, "serving static frontend assets");
+        let spa_service = ServeDir::new(&dir).fallback(ServeFile::new(index_path));
+        router = router.fallback_service(spa_service);
+    }
+
+    let router = router.layer(cors).layer(TraceLayer::new_for_http());
 
     Ok(router)
 }

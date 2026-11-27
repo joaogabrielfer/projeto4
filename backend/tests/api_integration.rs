@@ -16,25 +16,30 @@ use backend::{MIGRATOR, build_router, config::Config, state::AppState};
 
 const TEST_JWT_SECRET: &str = "integration-test-jwt-secret-at-least-32-chars";
 
-fn test_config(database_url: String) -> Config {
+fn test_config(database_url: String, static_dir: Option<String>) -> Config {
     Config {
         database_url,
         jwt_secret: TEST_JWT_SECRET.to_string(),
         jwt_exp_hours: 24,
         port: 0,
         cors_origins: vec!["http://localhost:5173".to_string()],
+        static_dir,
     }
 }
 
 /// Builds a router backed by a lazy PgPool (no live DB needed) for testing
-/// middleware, CORS, and auth extractors.
-fn lazy_router() -> Router {
+/// middleware, CORS, static serving, and auth extractors.
+fn lazy_router_with_static(static_dir: Option<String>) -> Router {
     let url = "postgres://pelada:pelada@localhost:5432/pelada".to_string();
     let pool = PgPoolOptions::new()
         .connect_lazy(&url)
         .expect("lazy pool creation should succeed");
-    let state = AppState::new(pool, test_config(url));
+    let state = AppState::new(pool, test_config(url, static_dir));
     build_router(state).expect("router should build")
+}
+
+fn lazy_router() -> Router {
+    lazy_router_with_static(None)
 }
 
 /// Connects to PostgreSQL (`TEST_DATABASE_URL` or `DATABASE_URL`) and runs migrations.
@@ -56,7 +61,7 @@ async fn setup_live_app() -> Router {
         .await
         .expect("failed to run migrations");
 
-    let state = AppState::new(pool, test_config(database_url));
+    let state = AppState::new(pool, test_config(database_url, None));
     build_router(state).expect("router should build")
 }
 
@@ -194,6 +199,38 @@ async fn cors_preflight_allows_configured_origin_and_guest_header() {
         response.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(),
         "http://localhost:5173"
     );
+}
+
+#[tokio::test]
+async fn static_dir_serves_spa_fallback_while_unknown_api_returns_json_404() {
+    let temp_dir = std::env::temp_dir().join(format!("pelada-static-test-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&temp_dir).unwrap();
+    std::fs::write(temp_dir.join("index.html"), "<html><body>Pelada SPA</body></html>").unwrap();
+
+    let app = lazy_router_with_static(Some(temp_dir.to_string_lossy().into_owned()));
+
+    // Deep SPA link falls back to index.html
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/g/demo1234")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body_bytes = res.into_body().collect().await.unwrap().to_bytes();
+    assert!(String::from_utf8_lossy(&body_bytes).contains("Pelada SPA"));
+
+    // Unknown /api/* route still returns 404 JSON, never index.html
+    let (status, json_body) = send_json(&app, Method::GET, "/api/does-not-exist", None, None, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(json_body["error"]["code"], "NOT_FOUND");
+
+    let _ = std::fs::remove_dir_all(&temp_dir);
 }
 
 // ---------------------------------------------------------------------------

@@ -60,6 +60,7 @@ Monorepo layout:
 | `JWT_EXP_HOURS` | No | `168` | Organizer JWT lifetime in hours (default 7 days) |
 | `PORT` | No | `8080` | TCP port the HTTP server binds to (`0.0.0.0:$PORT`) |
 | `CORS_ORIGINS` | No | `http://localhost:5173` | Comma-separated allowed browser origins |
+| `STATIC_DIR` | No | — | Optional directory of built Svelte static files to serve with SPA fallback |
 | `RUST_LOG` | No | `backend=debug,tower_http=info` | `tracing_subscriber` filter directive |
 
 ---

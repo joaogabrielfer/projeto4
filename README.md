@@ -102,6 +102,26 @@ npm run check
 npm run build
 ```
 
+## Standalone Docker Image (Docker Hub)
+
+The root [Dockerfile](Dockerfile) builds a self-contained image bundling the compiled Svelte frontend (`STATIC_DIR=/app/static`), the Rust backend, and an embedded PostgreSQL 16 fallback when `DATABASE_URL` is not provided.
+
+### Build & publish to Docker Hub
+
+```bash
+docker login
+docker build -t <your-dockerhub-user>/pelada:latest .
+docker push <your-dockerhub-user>/pelada:latest
+```
+
+### Run anywhere with one command (no `docker-compose.yml` required)
+
+```bash
+docker run --rm -p 8080:8080 <your-dockerhub-user>/pelada:latest
+```
+
+Then open `http://localhost:8080`. If you pass `-e DATABASE_URL=...` and `-e JWT_SECRET=...`, the container skips embedded PostgreSQL and connects directly to your external database.
+
 ## Deployment ($0 Target)
 
 See [docs/backend.md](docs/backend.md) for the full configuration reference:

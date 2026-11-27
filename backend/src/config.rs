@@ -7,6 +7,7 @@ pub struct Config {
     pub jwt_exp_hours: u64,
     pub port: u16,
     pub cors_origins: Vec<String>,
+    pub static_dir: Option<String>,
 }
 
 impl Config {
@@ -39,12 +40,18 @@ impl Config {
             .filter(|origin| !origin.is_empty())
             .collect();
 
+        let static_dir = std::env::var("STATIC_DIR")
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty());
+
         Ok(Self {
             database_url,
             jwt_secret,
             jwt_exp_hours,
             port,
             cors_origins,
+            static_dir,
         })
     }
 }
