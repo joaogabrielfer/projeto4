@@ -23,6 +23,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      network: host
     container_name: pelada-app
     restart: unless-stopped
     depends_on:
