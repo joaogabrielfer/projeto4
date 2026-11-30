@@ -1,7 +1,17 @@
 <script lang="ts">
+  import Avatar from '../components/Avatar.svelte';
+  import GameHero from '../components/GameHero.svelte';
+  import Icon from '../components/Icon.svelte';
+  import Roster from '../components/Roster.svelte';
+  import Waitlist from '../components/Waitlist.svelte';
   import { api, ApiError } from '../lib/api';
-  import { formatCurrency, formatDateTime, gameStatusLabel } from '../lib/format';
+  import { celebrate } from '../lib/celebrate.svelte';
+  import { confirmDialog } from '../lib/confirm.svelte';
+  import { formatCurrency } from '../lib/format';
+  import { rise } from '../lib/motion';
   import { clearGuestToken, getGuestToken, setGuestToken } from '../lib/storage';
+  import { router } from '../lib/router.svelte';
+  import { toasts } from '../lib/toast.svelte';
   import type { Participant, PublicGameResponse } from '../lib/types';
 
   let { shareCode }: { shareCode: string } = $props();
@@ -12,13 +22,22 @@
 
   let guestName = $state('');
   let loading = $state(true);
+  let refreshing = $state(false);
   let busy = $state(false);
-  let error = $state<string | null>(null);
-  let notice = $state<string | null>(null);
+  let loadError = $state<string | null>(null);
 
-  const isActiveParticipant = $derived(
+  const isActive = $derived(
     myParticipation !== null &&
       (myParticipation.status === 'confirmed' || myParticipation.status === 'waiting'),
+  );
+  const myId = $derived(isActive ? (myParticipation?.id ?? null) : null);
+  const spotNumber = $derived.by(() => {
+    if (!publicGame || !myId) return null;
+    const idx = publicGame.confirmed.findIndex((p) => p.id === myId);
+    return idx >= 0 ? idx + 1 : null;
+  });
+  const panelState = $derived(
+    isActive ? myParticipation!.status : publicGame?.game.status === 'open' ? 'join' : 'closed',
   );
 
   $effect(() => {
@@ -28,11 +47,9 @@
 
   async function loadAll(code: string) {
     loading = true;
-    error = null;
+    loadError = null;
     try {
-      const gameData = await api.getPublicGame(code);
-      publicGame = gameData;
-
+      publicGame = await api.getPublicGame(code);
       const savedToken = getGuestToken(code);
       guestToken = savedToken;
 
@@ -50,301 +67,545 @@
         myParticipation = null;
       }
     } catch (err) {
-      error = err instanceof ApiError ? err.message : 'Pelada não encontrada.';
+      loadError =
+        err instanceof ApiError && err.status !== 404
+          ? err.message
+          : 'Não encontramos essa pelada. Confira o link com quem organizou.';
       publicGame = null;
     } finally {
       loading = false;
     }
   }
 
+  async function refresh() {
+    refreshing = true;
+    try {
+      publicGame = await api.getPublicGame(shareCode);
+      if (guestToken) {
+        myParticipation = await api
+          .getMyParticipation(shareCode, guestToken)
+          .catch(() => myParticipation);
+      }
+    } catch (err) {
+      toasts.error(err instanceof ApiError ? err.message : 'Não foi possível atualizar a lista.');
+    } finally {
+      refreshing = false;
+    }
+  }
+
   async function handleJoin(e: SubmitEvent) {
     e.preventDefault();
     if (!publicGame) return;
-
-    error = null;
-    notice = null;
     busy = true;
 
     try {
-      const res = await api.joinGame(shareCode, guestName, guestToken);
+      const res = await api.joinGame(shareCode, guestName.trim(), guestToken);
       if (res.guest_token) {
         setGuestToken(shareCode, res.guest_token);
         guestToken = res.guest_token;
       }
       myParticipation = res.participant;
       guestName = '';
+      publicGame = await api.getPublicGame(shareCode);
 
       if (res.recovered) {
-        notice = 'Sua inscrição anterior neste navegador foi recuperada.';
+        toasts.push('Encontramos sua inscrição feita neste aparelho.', 'info');
       } else if (res.participant.status === 'confirmed') {
-        notice = 'Presença confirmada! Sua vaga está garantida.';
+        toasts.success('Presença confirmada. Bom jogo!');
+        celebrate.fire();
       } else {
-        notice = `Vagas preenchidas — você entrou na lista de espera na posição #${res.participant.waitlist_position}.`;
+        toasts.push('As vagas acabaram, então você entrou na lista de espera.', 'info');
       }
-
-      publicGame = await api.getPublicGame(shareCode);
     } catch (err) {
-      error = err instanceof ApiError ? err.message : 'Não foi possível entrar na pelada.';
+      toasts.error(err instanceof ApiError ? err.message : 'Não foi possível entrar na pelada.');
     } finally {
       busy = false;
     }
   }
 
-  async function handleMockPayment() {
+  async function handlePayment() {
     if (!guestToken) return;
-    error = null;
-    notice = null;
     busy = true;
-
     try {
       myParticipation = await api.mockPayment(shareCode, guestToken);
-      notice = 'Pagamento simulado confirmado! (Nenhum valor real foi cobrado.)';
       publicGame = await api.getPublicGame(shareCode);
+      toasts.success('Pagamento confirmado.');
+      celebrate.fire();
     } catch (err) {
-      error = err instanceof ApiError ? err.message : 'Erro ao simular pagamento.';
+      toasts.error(err instanceof ApiError ? err.message : 'Não foi possível registrar o pagamento.');
     } finally {
       busy = false;
     }
   }
 
   async function handleCancel() {
-    if (!guestToken) return;
-    if (!window.confirm('Tem certeza que deseja cancelar sua participação?')) {
-      return;
-    }
+    if (!guestToken || !myParticipation) return;
+    const waiting = myParticipation.status === 'waiting';
+    const ok = await confirmDialog.ask({
+      title: waiting ? 'Sair da lista de espera?' : 'Desistir da vaga?',
+      message: waiting
+        ? 'Você perde sua posição na fila. Se mudar de ideia, entra de novo no fim da lista.'
+        : 'Sua vaga passa para o primeiro da lista de espera. Se mudar de ideia, você entra de novo conforme as vagas disponíveis.',
+      confirmLabel: waiting ? 'Sair da lista' : 'Desistir da vaga',
+      cancelLabel: 'Continuar na pelada',
+      tone: 'danger',
+    });
+    if (!ok) return;
 
-    error = null;
-    notice = null;
     busy = true;
-
     try {
       const res = await api.cancelMyParticipation(shareCode, guestToken);
       myParticipation = res.participant;
-      notice = res.promoted_participant_id
-        ? 'Sua participação foi cancelada e o próximo jogador da fila foi promovido automaticamente.'
-        : 'Sua participação foi cancelada.';
       publicGame = await api.getPublicGame(shareCode);
+      toasts.push(waiting ? 'Você saiu da lista de espera.' : 'Você desistiu da vaga.', 'info');
     } catch (err) {
-      error = err instanceof ApiError ? err.message : 'Erro ao cancelar participação.';
+      toasts.error(err instanceof ApiError ? err.message : 'Não foi possível cancelar sua participação.');
     } finally {
       busy = false;
     }
   }
 </script>
 
-{#if error}
-  <div class="alert alert-error">{error}</div>
-{/if}
-
-{#if notice}
-  <div class="alert alert-success">{notice}</div>
-{/if}
+<svelte:head>
+  {#if publicGame}
+    <title>{publicGame.game.name} · Pelada</title>
+  {/if}
+</svelte:head>
 
 {#if loading}
-  <div class="card"><p class="muted" style="margin: 0;">Carregando pelada...</p></div>
-{:else if publicGame}
+  <div class="stack" aria-busy="true" aria-label="Carregando pelada">
+    <div class="skeleton" style="height: 380px; border-radius: var(--r-hero);"></div>
+    <div class="skeleton" style="height: 150px;"></div>
+    <div class="skeleton" style="height: 260px;"></div>
+  </div>
+{:else if loadError || !publicGame}
+  <div class="missing">
+    <span class="missing-icon"><Icon name="ball" size={32} strokeWidth={1.5} /></span>
+    <h1 class="page-title">Pelada não encontrada</h1>
+    <p class="page-sub">{loadError}</p>
+  </div>
+{:else}
   {@const game = publicGame.game}
 
-  <section class="card">
-    <div class="row-between">
-      <div>
-        <h1>{game.name}</h1>
-        <p class="muted small" style="margin: 0;">{game.sport} · {game.format}</p>
-      </div>
-      <div class="row">
-        <span class={`badge badge-${game.status}`}>{gameStatusLabel(game.status)}</span>
-        <button
-          type="button"
-          class="btn btn-secondary btn-sm"
-          onclick={() => loadAll(shareCode)}
-        >
-          Atualizar
-        </button>
-      </div>
-    </div>
+  <GameHero {game} names={publicGame.confirmed.map((p) => p.guest_name)} onrefresh={refresh} {refreshing} overlap />
 
-    {#if game.description}
-      <p style="margin-top: 0.75rem;">{game.description}</p>
-    {/if}
-
-    <div class="meta-grid">
-      <div><strong>Quando:</strong> {formatDateTime(game.starts_at)}</div>
-      <div><strong>Valor:</strong> {formatCurrency(game.price_cents)}</div>
-      <div>
-        <strong>Local:</strong> {game.location_name}
-        {#if game.location_address}
-          <div class="muted small">{game.location_address}</div>
-        {/if}
-      </div>
-      <div>
-        <strong>Vagas livres:</strong>
-        {game.spots_available > 0 ? `${game.spots_available} disponíveis` : 'Lotada (fila de espera)'}
-      </div>
-    </div>
-
-    <div class="stats">
-      <div class="stat">
-        <div class="stat-value">{game.confirmed_count}/{game.max_players}</div>
-        <div class="stat-label">Confirmados</div>
-      </div>
-      <div class="stat">
-        <div class="stat-value">{game.waiting_count}</div>
-        <div class="stat-label">Lista de espera</div>
-      </div>
-      <div class="stat">
-        <div class="stat-value">{game.paid_count}</div>
-        <div class="stat-label">Pagos</div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Caller participation card -->
-  <section class="card card-highlight">
-    {#if isActiveParticipant && myParticipation}
-      <div class="row-between" style="margin-bottom: 0.65rem;">
-        <h2 style="margin: 0;">Sua inscrição</h2>
-        {#if myParticipation.status === 'confirmed'}
-          <span class="badge badge-confirmed">Confirmado</span>
-        {:else}
-          <span class="badge badge-waiting">
-            Lista de espera #{myParticipation.waitlist_position}
-          </span>
-        {/if}
-      </div>
-
-      <p style="margin-bottom: 0.5rem;">
-        Participando como <strong>{myParticipation.guest_name}</strong>.
-      </p>
-
-      {#if myParticipation.status === 'confirmed'}
-        <div class="row" style="margin-bottom: 0.75rem;">
-          <span class="muted small">Pagamento:</span>
-          <span class={`badge badge-${myParticipation.payment_status}`}>
-            {myParticipation.payment_status === 'paid' ? 'Pago (simulado)' : 'Pendente'}
-          </span>
-        </div>
-
-        {#if myParticipation.payment_status === 'pending' && game.status === 'open'}
-          <div class="stack" style="margin-bottom: 0.85rem;">
-            <button
-              type="button"
-              class="btn btn-success btn-full"
-              disabled={busy}
-              onclick={handleMockPayment}
-            >
-              {busy ? 'Processando...' : 'Simular pagamento'}
-            </button>
-            <div class="sim-notice">
-              Simulação — nenhum valor será cobrado.
+  <section class="card join" aria-labelledby="join-title">
+    {#key panelState}
+      <div class="join-body" in:rise={{ y: 8, duration: 360 }}>
+        {#if isActive && myParticipation}
+          {@const confirmed = myParticipation.status === 'confirmed'}
+          <div class="ticket">
+            <div class="ticket-avatar">
+              <Avatar name={myParticipation.guest_name} size={56} />
+              <span class="badge" class:badge-wait={!confirmed}>
+                {#if confirmed}
+                  <Icon name="check" size={13} strokeWidth={3} />
+                {:else}
+                  {myParticipation.waitlist_position}
+                {/if}
+              </span>
+            </div>
+            <div class="ticket-text">
+              <h2 id="join-title" class="join-title">
+                {confirmed ? 'Presença confirmada' : `${myParticipation.waitlist_position}º na lista de espera`}
+              </h2>
+              <p class="muted">
+                {#if confirmed}
+                  <strong>{myParticipation.guest_name}</strong>{#if spotNumber}, vaga {spotNumber} de {game.max_players}{/if}.
+                {:else}
+                  Se alguém desistir, <strong>{myParticipation.guest_name}</strong> entra automaticamente.
+                {/if}
+              </p>
             </div>
           </div>
-        {/if}
-      {:else}
-        <p class="muted small">
-          Assim que alguém desistir ou novas vagas abrirem, você será promovido automaticamente por ordem de chegada.
-        </p>
-      {/if}
 
-      {#if game.status === 'open'}
-        <button
-          type="button"
-          class="btn btn-danger-outline btn-sm"
-          disabled={busy}
-          onclick={handleCancel}
-        >
-          Cancelar minha participação
-        </button>
-      {/if}
-    {:else if game.status === 'open'}
-      <h2>Participar da pelada</h2>
-
-      {#if myParticipation?.status === 'cancelled'}
-        <div class="alert alert-info">
-          Sua inscrição anterior como <strong>{myParticipation.guest_name}</strong> foi cancelada. Você pode entrar novamente abaixo seguindo a disponibilidade atual de vagas.
-        </div>
-      {/if}
-
-      <p class="muted small">
-        Não precisa criar conta — informe apenas seu nome.
-      </p>
-
-      <form class="stack" onsubmit={handleJoin}>
-        <div class="field">
-          <label for="guest-name">Seu nome</label>
-          <input
-            id="guest-name"
-            type="text"
-            bind:value={guestName}
-            placeholder="Ex: João Silva"
-            required
-            maxlength="80"
-            autocomplete="name"
-          />
-        </div>
-        <button type="submit" class="btn btn-primary btn-full" disabled={busy}>
-          {#if busy}
-            Enviando...
-          {:else if game.spots_available > 0}
-            Confirmar presença
-          {:else}
-            Entrar na lista de espera
+          {#if confirmed && game.price_cents > 0}
+            {#if myParticipation.payment_status === 'paid'}
+              <div class="paid" in:rise={{ y: 6 }}>
+                <span class="paid-icon"><Icon name="check" size={16} strokeWidth={2.75} /></span>
+                <div>
+                  <p class="paid-title">Pagamento confirmado</p>
+                  <p class="hint">{formatCurrency(game.price_cents)} registrado para o organizador.</p>
+                </div>
+              </div>
+            {:else if game.status === 'open'}
+              <div class="pay">
+                <div class="pay-info">
+                  <p class="pay-label">Falta pagar</p>
+                  <p class="pay-amount">{formatCurrency(game.price_cents)}</p>
+                </div>
+                <button type="button" class="btn btn-go btn-lg" disabled={busy} onclick={handlePayment}>
+                  {#if busy}<span class="spinner" aria-hidden="true"></span>{:else}<Icon name="wallet" size={18} />{/if}
+                  Pagar agora
+                </button>
+              </div>
+              <p class="hint sim">Simulação — nenhum valor será cobrado.</p>
+            {/if}
           {/if}
-        </button>
-      </form>
-    {:else}
-      <div class="alert alert-info" style="margin: 0;">
-        Esta pelada está <strong>{gameStatusLabel(game.status).toLowerCase()}</strong> e não aceita mais inscrições.
+
+          {#if game.status === 'open'}
+            <div class="ticket-foot">
+              <button type="button" class="btn btn-danger-ghost btn-sm" disabled={busy} onclick={handleCancel}>
+                {confirmed ? 'Desistir da vaga' : 'Sair da lista de espera'}
+              </button>
+            </div>
+          {/if}
+        {:else if game.status === 'open'}
+          {@const hasSpot = game.spots_available > 0}
+          <div class="join-head">
+            <h2 id="join-title" class="join-title">{hasSpot ? 'Bora jogar?' : 'Lotou, mas ainda dá'}</h2>
+            <p class="muted">
+              {#if myParticipation?.status === 'cancelled'}
+                Você tinha desistido como <strong>{myParticipation.guest_name}</strong>. Pode entrar de novo conforme as vagas atuais.
+              {:else if hasSpot}
+                Coloque seu nome para garantir a vaga. Sem cadastro, sem app.
+              {:else}
+                Entre na lista de espera. Se alguém desistir, você sobe automaticamente.
+              {/if}
+            </p>
+          </div>
+
+          <form class="join-form" onsubmit={handleJoin}>
+            <label for="guest-name" class="sr-only">Seu nome</label>
+            <div class="input-wrap">
+              <span class="input-avatar" aria-hidden="true">
+                {#if guestName.trim()}
+                  <Avatar name={guestName} size={30} />
+                {:else}
+                  <span class="input-avatar-empty"><Icon name="users" size={15} /></span>
+                {/if}
+              </span>
+              <input
+                id="guest-name"
+                class="input join-input"
+                type="text"
+                bind:value={guestName}
+                placeholder="Seu nome"
+                required
+                maxlength="80"
+                autocomplete="name"
+                enterkeyhint="go"
+              />
+            </div>
+            <button type="submit" class="btn btn-lg {hasSpot ? 'btn-primary' : 'btn-secondary'}" disabled={busy}>
+              {#if busy}<span class="spinner" aria-hidden="true"></span>{/if}
+              {hasSpot ? 'Confirmar presença' : 'Entrar na lista de espera'}
+            </button>
+          </form>
+        {:else}
+          <h2 id="join-title" class="join-title">
+            {game.status === 'cancelled' ? 'Esta pelada foi cancelada' : 'Esta pelada já aconteceu'}
+          </h2>
+          <p class="muted">As inscrições estão fechadas. Fale com quem organizou se tiver dúvidas.</p>
+        {/if}
       </div>
-    {/if}
+    {/key}
   </section>
 
-  <!-- Public confirmed list -->
-  <section class="card">
-    <h2>Confirmados ({publicGame.confirmed.length}/{game.max_players})</h2>
-    {#if publicGame.confirmed.length === 0}
-      <p class="muted" style="margin: 0;">Seja o primeiro a confirmar presença!</p>
-    {:else}
-      <ul class="list">
-        {#each publicGame.confirmed as p, idx (p.id)}
-          <li class="list-item" class:list-item-me={myParticipation?.id === p.id}>
-            <div>
-              <strong>
-                {idx + 1}. {p.guest_name}
-                {#if myParticipation?.id === p.id}
-                  <span class="small muted">(você)</span>
-                {/if}
-              </strong>
-            </div>
-            <span class={`badge badge-${p.payment_status}`}>
-              {p.payment_status === 'paid' ? 'Pago' : 'Pendente'}
-            </span>
-          </li>
-        {/each}
-      </ul>
-    {/if}
+  {#if game.description}
+    <section class="note" aria-label="Recado do organizador">
+      <span class="note-icon"><Icon name="sparkle" size={15} /></span>
+      <div>
+        <p class="note-label">Recado do organizador</p>
+        <p class="note-text">{game.description}</p>
+      </div>
+    </section>
+  {/if}
+
+  <section class="section" aria-labelledby="roster-title">
+    <div class="section-head">
+      <h2 id="roster-title" class="section-title">
+        Confirmados <span class="count">{publicGame.confirmed.length}/{game.max_players}</span>
+      </h2>
+    </div>
+    <Roster
+      players={publicGame.confirmed}
+      capacity={game.max_players}
+      meId={myId}
+      showPayment={game.price_cents > 0}
+    />
   </section>
 
-  <!-- Public waitlist -->
-  <section class="card">
-    <h2>Lista de espera ({publicGame.waiting.length})</h2>
-    {#if publicGame.waiting.length === 0}
-      <p class="muted" style="margin: 0;">Fila de espera vazia.</p>
-    {:else}
-      <ul class="list">
-        {#each publicGame.waiting as p, idx (p.id)}
-          <li class="list-item" class:list-item-me={myParticipation?.id === p.id}>
-            <div>
-              <strong>
-                #{idx + 1} {p.guest_name}
-                {#if myParticipation?.id === p.id}
-                  <span class="small muted">(você)</span>
-                {/if}
-              </strong>
-            </div>
-            <span class="badge badge-waiting">Aguardando</span>
-          </li>
-        {/each}
-      </ul>
-    {/if}
+  <section class="section" aria-labelledby="queue-title">
+    <div class="section-head">
+      <h2 id="queue-title" class="section-title">
+        Lista de espera <span class="count">{publicGame.waiting.length}</span>
+      </h2>
+    </div>
+    <Waitlist
+      players={publicGame.waiting}
+      meId={myId}
+      emptyText={game.spots_available > 0
+        ? 'Ninguém esperando. Ainda tem vaga.'
+        : 'Ninguém na fila ainda.'}
+    />
   </section>
+
+  <p class="footer">
+    Organizado com <strong>pelada</strong>.
+    <a
+      href="/"
+      onclick={(e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+        e.preventDefault();
+        router.navigate('/');
+      }}>Organize a sua, é grátis</a
+    >
+  </p>
 {/if}
+
+<style>
+  .missing {
+    padding: 3rem 0;
+  }
+
+  .missing-icon {
+    display: inline-grid;
+    place-items: center;
+    width: 64px;
+    height: 64px;
+    margin-bottom: 1.25rem;
+    border-radius: 20px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    box-shadow: var(--sh-2);
+    color: var(--ink-2);
+  }
+
+  .join {
+    position: relative;
+    z-index: 1;
+    margin: -1.5rem 0.6rem 0;
+    box-shadow: var(--sh-3);
+    border-color: rgba(13, 20, 36, 0.06);
+  }
+
+  @media (min-width: 640px) {
+    .join {
+      margin: -1.75rem 1.5rem 0;
+    }
+  }
+
+  .join-body {
+    display: flex;
+    flex-direction: column;
+    gap: 1.1rem;
+  }
+
+  .join-head {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .join-title {
+    font-size: 1.6rem;
+    font-weight: 700;
+  }
+
+  .join-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+  }
+
+  @media (min-width: 560px) {
+    .join-form {
+      flex-direction: row;
+    }
+
+    .input-wrap {
+      flex: 1;
+    }
+  }
+
+  .input-wrap {
+    position: relative;
+  }
+
+  .input-avatar {
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    line-height: 0;
+    pointer-events: none;
+  }
+
+  .input-avatar-empty {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: var(--surface-2);
+    color: var(--ink-3);
+  }
+
+  .join-input {
+    min-height: 50px;
+    padding-left: 50px;
+    font-size: 1.02rem;
+    border-radius: 999px;
+  }
+
+  .ticket {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+  }
+
+  .ticket-avatar {
+    position: relative;
+    flex: none;
+    animation: ticket-pop 0.6s var(--ease-spring);
+  }
+
+  @keyframes ticket-pop {
+    from {
+      transform: scale(0.6);
+      opacity: 0;
+    }
+  }
+
+  .badge {
+    position: absolute;
+    right: -3px;
+    bottom: -3px;
+    display: grid;
+    place-items: center;
+    min-width: 24px;
+    height: 24px;
+    padding: 0 0.3rem;
+    border-radius: 999px;
+    background: var(--go);
+    color: #fff;
+    font-size: 0.75rem;
+    font-weight: 700;
+    box-shadow: 0 0 0 3px var(--surface);
+  }
+
+  .badge-wait {
+    background: var(--wait);
+  }
+
+  .ticket-text {
+    min-width: 0;
+  }
+
+  .ticket-text .muted {
+    margin-top: 0.2rem;
+  }
+
+  .pay {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+    padding: 0.9rem 0.9rem 0.9rem 1.1rem;
+    border-radius: 18px;
+    background: var(--surface-2);
+  }
+
+  .pay-label {
+    font-size: 0.8rem;
+    color: var(--ink-3);
+    font-weight: 500;
+  }
+
+  .pay-amount {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: 1.6rem;
+    letter-spacing: -0.03em;
+    line-height: 1.1;
+  }
+
+  .sim {
+    margin-top: -0.6rem;
+    text-align: center;
+  }
+
+  .paid {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    padding: 0.9rem 1rem;
+    border-radius: 18px;
+    background: var(--go-soft);
+  }
+
+  .paid-icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--go);
+    color: #fff;
+  }
+
+  .paid-title {
+    font-weight: 600;
+    color: var(--go-ink);
+  }
+
+  .ticket-foot {
+    display: flex;
+    justify-content: flex-end;
+    margin: -0.35rem -0.5rem -0.5rem 0;
+  }
+
+  .note {
+    display: flex;
+    gap: 0.75rem;
+    margin-top: 1rem;
+    padding: 1rem 1.1rem;
+    border-radius: var(--r-card);
+    background: var(--surface);
+    border: 1px solid var(--line);
+  }
+
+  .note-icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 10px;
+    background: #eef2ff;
+    color: #3b5bdb;
+  }
+
+  .note-label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--ink-3);
+  }
+
+  .note-text {
+    margin-top: 0.15rem;
+    white-space: pre-line;
+  }
+
+  .footer {
+    margin-top: 3rem;
+    text-align: center;
+    font-size: 0.85rem;
+    color: var(--ink-3);
+  }
+
+  .footer a {
+    color: var(--go-ink);
+    font-weight: 550;
+    text-underline-offset: 3px;
+  }
+
+  .footer strong {
+    font-family: var(--font-display);
+    letter-spacing: -0.03em;
+    color: var(--ink-2);
+  }
+</style>

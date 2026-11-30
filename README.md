@@ -56,6 +56,21 @@ docker compose up --build
 
 Open `http://localhost:8080`. Stopping and restarting (`docker compose down && docker compose up`) preserves all data in the `postgres_data` volume.
 
+> The app image bundles a **compiled** copy of the frontend. Plain `docker compose up` reuses the last built image, so frontend or backend changes only show up after `docker compose up --build`.
+
+### Iterating on the Frontend (hot reload)
+
+Keep the backend in Docker and run Vite on the host. Saved `.svelte`/`.css`/`.ts` changes appear instantly in the browser, with no rebuild:
+
+```bash
+docker compose up -d          # API + DB on http://localhost:8080 (leave running)
+cd frontend
+npm install                   # first time only
+npm run dev                   # open http://localhost:5173
+```
+
+Vite proxies `/api/*` to `http://localhost:8080`. Use **port 5173** while developing. Port 8080 keeps serving the frontend baked into the image until you run `docker compose up --build` again.
+
 ### 3. Or Run Backend & Frontend Separately
 
 Start only Postgres:

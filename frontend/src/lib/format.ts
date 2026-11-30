@@ -41,3 +41,55 @@ export function gameStatusLabel(status: string): string {
       return status;
   }
 }
+
+function capitalize(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+function startOfDay(date: Date): number {
+  const copy = new Date(date);
+  copy.setHours(0, 0, 0, 0);
+  return copy.getTime();
+}
+
+/** "Hoje", "Amanhã", "Ontem" or "Quinta, 28 de novembro". */
+export function formatDayLabel(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const diff = Math.round((startOfDay(date) - startOfDay(new Date())) / 86_400_000);
+  if (diff === 0) return 'Hoje';
+  if (diff === 1) return 'Amanhã';
+  if (diff === -1) return 'Ontem';
+  const label = new Intl.DateTimeFormat('pt-BR', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  }).format(date);
+  return capitalize(label.replace('-feira', ''));
+}
+
+export function formatTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' }).format(date);
+}
+
+/** "Amanhã às 20:00" */
+export function formatWhen(iso: string): string {
+  return `${formatDayLabel(iso)} às ${formatTime(iso)}`;
+}
+
+export function dateBlock(iso: string): { day: string; month: string; weekday: string } {
+  const date = new Date(iso);
+  const fmt = (opts: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat('pt-BR', opts).format(date).replace('.', '');
+  return {
+    day: String(date.getDate()),
+    month: fmt({ month: 'short' }),
+    weekday: fmt({ weekday: 'short' }),
+  };
+}
+
+export function isPast(iso: string): boolean {
+  return new Date(iso).getTime() < Date.now();
+}

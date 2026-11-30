@@ -3,6 +3,10 @@ export type Route =
   | { name: 'login' }
   | { name: 'register' }
   | { name: 'dashboard' }
+  | { name: 'profile' }
+  | { name: 'finance' }
+  | { name: 'help' }
+  | { name: 'legal'; doc: 'terms' | 'privacy' }
   | { name: 'game-new' }
   | { name: 'game-edit'; id: string }
   | { name: 'game-manage'; id: string }
@@ -17,6 +21,11 @@ function parsePath(pathname: string): Route {
   if (clean === '/register') return { name: 'register' };
   if (clean === '/dashboard') return { name: 'dashboard' };
   if (clean === '/games/new') return { name: 'game-new' };
+  if (clean === '/perfil') return { name: 'profile' };
+  if (clean === '/financeiro') return { name: 'finance' };
+  if (clean === '/ajuda') return { name: 'help' };
+  if (clean === '/termos') return { name: 'legal', doc: 'terms' };
+  if (clean === '/privacidade') return { name: 'legal', doc: 'privacy' };
 
   const editMatch = clean.match(/^\/games\/([^/]+)\/edit$/);
   if (editMatch) {
@@ -57,7 +66,7 @@ class RouterStore {
       window.history.pushState({}, '', to);
     }
     this.pathname = window.location.pathname;
-    window.scrollTo({ top: 0 });
+    window.scrollTo({ top: 0, behavior: 'instant' });
   }
 }
 
