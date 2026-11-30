@@ -55,8 +55,8 @@ Monorepo layout:
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| `DATABASE_URL` | Yes | — | Postgres connection URL (e.g. `postgres://pelada:pelada@localhost:5432/pelada`); automatically disables sqlx statement caching on Neon `-pooler.` hosts |
-| `DATABASE_URL_UNPOOLED` | No | — | Optional direct Postgres URL used exclusively for startup migrations when `DATABASE_URL` points to a transaction pooler (e.g. Neon) |
+| `DATABASE_URL` | Yes | — | Postgres connection URL (e.g. `postgres://pelada:pelada@localhost:5432/pelada`) |
+| `DATABASE_URL_UNPOOLED` | No | — | Optional direct Postgres URL; preferred over `DATABASE_URL` when set (recommended on Neon so the persistent `sqlx::PgPool` and migrations bypass PgBouncer transaction pooling) |
 | `JWT_SECRET` | Yes | — | Secret key (>= 32 bytes) used to sign organizer JWTs |
 | `JWT_EXP_HOURS` | No | `168` | Organizer JWT lifetime in hours (default 7 days) |
 | `PORT` | No | `8080` | TCP port the HTTP server binds to (`0.0.0.0:$PORT`) |
