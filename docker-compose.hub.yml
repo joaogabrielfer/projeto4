@@ -1,5 +1,4 @@
 # Ready-to-run Docker Compose file using published Docker Hub images.
-# Before sharing, replace `DOCKERHUB_USER` with your Docker Hub username.
 #
 # Usage:
 #   docker compose up -d
@@ -11,7 +10,7 @@
 
 services:
   db:
-    image: DOCKERHUB_USER/pelada-db:latest
+    image: joaogabrielfer/pelada-db:latest
     restart: unless-stopped
     environment:
       POSTGRES_USER: pelada
@@ -26,7 +25,7 @@ services:
       retries: 10
 
   app:
-    image: DOCKERHUB_USER/pelada-app:latest
+    image: joaogabrielfer/pelada-app:latest
     restart: unless-stopped
     depends_on:
       db:
