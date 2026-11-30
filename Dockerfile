@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 
 # --- Stage 1: Build Svelte SPA (same-origin /api) ---
-FROM node:22-alpine AS frontend-builder
+# Static HTML/CSS/JS output is architecture-independent, so always run Node natively on BUILDPLATFORM.
+FROM --platform=$BUILDPLATFORM node:22-alpine AS frontend-builder
 WORKDIR /frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci

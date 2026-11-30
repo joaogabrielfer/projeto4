@@ -18,3 +18,4 @@ dist/
 *.swo
 .vscode/
 .idea/
+.neon

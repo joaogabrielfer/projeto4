@@ -1,7 +1,8 @@
+use std::str::FromStr;
 use std::time::Duration;
 
 use anyhow::Context;
-use sqlx::postgres::PgPoolOptions;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use tracing_subscriber::EnvFilter;
 
 use backend::{MIGRATOR, build_router, config::Config, state::AppState};
@@ -17,15 +18,26 @@ async fn main() -> anyhow::Result<()> {
     let config = Config::from_env().context("failed to load configuration")?;
     let port = config.port;
 
-    let db = connect_with_retry(&config.database_url)
+    let db = connect_with_retry(&config.database_url, 10)
         .await
         .context("failed to connect to PostgreSQL")?;
 
     tracing::info!("running database migrations");
-    MIGRATOR
-        .run(&db)
-        .await
-        .context("failed to run database migrations")?;
+    if let Some(unpooled_url) = config.database_url_unpooled.as_deref() {
+        let migration_db = connect_with_retry(unpooled_url, 2)
+            .await
+            .context("failed to connect to direct PostgreSQL for migrations")?;
+        MIGRATOR
+            .run(&migration_db)
+            .await
+            .context("failed to run database migrations")?;
+        migration_db.close().await;
+    } else {
+        MIGRATOR
+            .run(&db)
+            .await
+            .context("failed to run database migrations")?;
+    }
 
     let state = AppState::new(db, config);
     let app = build_router(state)?;
@@ -45,15 +57,26 @@ async fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn connect_with_retry(database_url: &str) -> Result<sqlx::PgPool, sqlx::Error> {
+async fn connect_with_retry(
+    database_url: &str,
+    max_connections: u32,
+) -> Result<sqlx::PgPool, sqlx::Error> {
     const MAX_ATTEMPTS: u32 = 15;
     let mut attempt = 1;
 
+    let mut connect_opts = PgConnectOptions::from_str(database_url)?;
+    if connect_opts.get_host().contains("-pooler.") {
+        // Neon's pooled endpoint uses PgBouncer transaction pooling; disable the
+        // client-side prepared statement cache to avoid cross-session collisions.
+        connect_opts = connect_opts.statement_cache_capacity(0);
+    }
+
     loop {
         match PgPoolOptions::new()
-            .max_connections(10)
-            .acquire_timeout(Duration::from_secs(5))
-            .connect(database_url)
+            .max_connections(max_connections)
+            .acquire_timeout(Duration::from_secs(15))
+            .idle_timeout(Duration::from_secs(60))
+            .connect_with(connect_opts.clone())
             .await
         {
             Ok(pool) => return Ok(pool),

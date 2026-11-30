@@ -19,6 +19,7 @@ const TEST_JWT_SECRET: &str = "integration-test-jwt-secret-at-least-32-chars";
 fn test_config(database_url: String, static_dir: Option<String>) -> Config {
     Config {
         database_url,
+        database_url_unpooled: None,
         jwt_secret: TEST_JWT_SECRET.to_string(),
         jwt_exp_hours: 24,
         port: 0,

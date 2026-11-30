@@ -3,6 +3,7 @@ use anyhow::{Context, bail};
 #[derive(Debug, Clone)]
 pub struct Config {
     pub database_url: String,
+    pub database_url_unpooled: Option<String>,
     pub jwt_secret: String,
     pub jwt_exp_hours: u64,
     pub port: u16,
@@ -14,6 +15,11 @@ impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
         let database_url =
             std::env::var("DATABASE_URL").context("DATABASE_URL environment variable is required")?;
+
+        let database_url_unpooled = std::env::var("DATABASE_URL_UNPOOLED")
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty());
 
         let jwt_secret =
             std::env::var("JWT_SECRET").context("JWT_SECRET environment variable is required")?;
@@ -47,6 +53,7 @@ impl Config {
 
         Ok(Self {
             database_url,
+            database_url_unpooled,
             jwt_secret,
             jwt_exp_hours,
             port,
