@@ -24,17 +24,39 @@ Rode da pasta raiz do projeto, um script por vez.
 
 **O que faz:** roda o `demo_violacoes.sql`, que tenta gravar 13 dados inválidos e depois mostra 3 casos que devem funcionar.
 
-**O que aparece:** cada comando seguido de uma linha `ERROR` com o nome da regra que barrou. No fim, três tabelas de resultado.
+**O que aparece:** cada teste começa com `>>> TESTE N: ...`, depois o comando tentado e uma linha `ERROR` com o nome da regra que barrou. Os testes 1 a 13 devem dar erro; os testes 14 a 16 devem funcionar e mostram uma tabela.
+
+| Teste | O que tenta | Quem barra |
+|---|---|---|
+| 1 | Preço negativo | `ck_game_price` |
+| 2 | Termina antes de começar | `ck_game_dates` |
+| 3 | Status "adiada" | `ck_game_status` |
+| 4 | Link repetido | `uq_game_share_code` |
+| 5 | E-mail repetido | `uq_app_user_email` |
+| 6 | Senha sem hash | `ck_password_credential_argon2` |
+| 7 | Organizador inexistente | `fk_game_app_user` |
+| 8 | 7ª pessoa em 6 vagas | trigger: "Pelada 1 lotada" |
+| 9 | Inscrição em pelada encerrada | trigger: "não está aberta" |
+| 10 | Quem está na espera num time | `ck_game_participant_team` |
+| 11 | Mesma posição duas vezes | `pk_participant_position` |
+| 12 | Apagar organizador com pelada | `fk_game_app_user` (RESTRICT) |
+| 13 | Apagar pelada com pagamento | `fk_payment_game_participant` (RESTRICT) |
+
+**As tabelas do final (testes 14 a 16):** cada teste roda entre `BEGIN` e `ROLLBACK`. Ele faz a mudança, mostra o resultado e desfaz tudo, então os dados voltam ao original.
+
+- **Teste 14 (SET NULL):** apaga o Time Branco (time 2). Na tabela, Caio, Enzo e João Pedro ficam com `team_no` vazio, mas continuam na lista. Quem é do time 1 continua com `1`.
+- **Teste 15 (CASCADE):** apaga a pelada 3, que não tem pagamento. A contagem `inscricoes_da_pelada_3` dá `0`: as inscrições foram apagadas junto.
+- **Teste 16 (lista de espera):** Felipe passa para `cancelled` e Henrique, que estava `waiting`, passa para `confirmed`. A pelada continua com 6 confirmados, e o trigger deixou porque abriu uma vaga.
 
 **O que falar** (role a saída e comente só estes):
-> "Cada linha ERROR é o banco recusando um dado inválido, e a mensagem já diz qual regra foi."
+> "Cada teste mostra o que tentamos e a linha ERROR é o banco recusando. A mensagem já diz qual regra foi."
 >
-> - "Preço negativo: barrado pelo CHECK `ck_game_price`."
-> - "Link repetido: barrado pelo UNIQUE `uq_game_share_code`."
-> - "Sétima pessoa numa pelada de 6 vagas: barrada pelo trigger, 'Pelada 1 lotada'."
-> - "Apagar uma pelada que já tem pagamento: barrado pelo RESTRICT. Pelada paga só pode ser cancelada."
+> - "Teste 1, preço negativo: barrado pelo CHECK `ck_game_price`."
+> - "Teste 4, link repetido: barrado pelo UNIQUE `uq_game_share_code`."
+> - "Teste 8, sétima pessoa numa pelada de 6 vagas: barrada pelo trigger, 'Pelada 1 lotada'."
+> - "Teste 13, apagar uma pelada que já tem pagamento: barrado pelo RESTRICT. Pelada paga só pode ser cancelada."
 >
-> "E o que é válido funciona. Apagar um time deixa os jogadores sem time, que é o SET NULL. Apagar uma pelada sem pagamento leva as inscrições junto, que é o CASCADE. E quando o Felipe desiste, o Henrique sai da espera e é confirmado."
+> "Os três últimos devem funcionar. No 14, apagar um time deixa os jogadores sem time, que é o SET NULL. No 15, apagar uma pelada sem pagamento leva as inscrições junto, que é o CASCADE: a contagem dá zero. No 16, o Felipe desiste e o Henrique sai da espera e é confirmado."
 
 Feche com:
 > "Quem recusou tudo isso foi o PostgreSQL, não o app."
