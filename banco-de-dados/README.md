@@ -10,13 +10,12 @@
 
 O resumo do modelo (com a fala de 1 minuto) está em [RESUMO.md](RESUMO.md), e a explicação linha a linha dos scripts e dos comandos Docker está em [EXPLICACAO.md](EXPLICACAO.md).
 
-## Como rodar (na pasta raiz do projeto)
+## Como rodar
 
-```bash
-docker run -d --rm --name pg-aula -e POSTGRES_PASSWORD=x -v "$PWD/banco-de-dados":/sql:ro postgres:16-alpine
-docker exec pg-aula psql -U postgres -v ON_ERROR_STOP=1 -f /sql/ddl.sql
-docker exec pg-aula psql -U postgres -c "SET search_path TO pelada" -c "\dt"
-docker exec pg-aula psql -U postgres -v ON_ERROR_STOP=1 -f /sql/seed_dml.sql
-docker exec pg-aula psql -U postgres -f /sql/demo_violacoes.sql
-docker stop pg-aula
-```
+| Script | O que faz |
+|---|---|
+| `1-criar.sh` | Sobe um PostgreSQL 16 no Docker e roda o `ddl.sql`. |
+| `2-popular.sh` | Roda o `seed_dml.sql`. |
+| `3-testar.sh` | Roda o `demo_violacoes.sql`. |
+
+Os comandos estão em [comandos.md](comandos.md), e o que esperar e falar em cada um está em [DEMO.md](DEMO.md).
